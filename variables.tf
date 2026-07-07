@@ -37,7 +37,7 @@ variable "edge_zone" {
 }
 
 variable "encryption_enforcement" {
-  description = "When set, enables virtual network encryption with this enforcement. Allowed: AllowUnencrypted, DropUnencrypted. Null leaves encryption unset (encryption needs supported VM SKUs, so it is opt-in)."
+  description = "When set, enables virtual network encryption with this enforcement. Allowed: AllowUnencrypted, DropUnencrypted. Null leaves encryption unset: encryption needs supported VM SKUs, and encrypted vnets do not support the DNS Private Resolver, Application Gateway, or Azure Firewall, so it is opt-in."
   type        = string
   default     = null
 
