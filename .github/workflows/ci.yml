@@ -16,9 +16,11 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      # The newest Terraform, so CI tests what people run now. terraform.tf's required_version is the
+      # oldest a caller may use, which CI does not test.
       - uses: hashicorp/setup-terraform@v3
         with:
-          terraform_version: "~> 1.9"
+          terraform_version: latest
 
       - name: PSScriptAnalyzer
         shell: pwsh
