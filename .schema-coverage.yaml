@@ -1,0 +1,25 @@
+# Provider arguments and blocks this module deliberately does not expose.
+#
+# `just schema-coverage` (and CI) compares every resource in the module with the provider schema and
+# fails on any argument or block the module does not set, any deprecated or removed one it still
+# sets, and a missing timeouts block. A gap left on purpose is listed here with the reason, so the
+# decision is reviewed in the pull request. path is the resource type, then the argument or block,
+# with nested blocks separated by dots. An entry that no longer matches a gap fails the check too.
+
+exclusions:
+  - path: azurerm_virtual_network.subnet
+    reason: >-
+      Subnets are azurerm_subnet resources in this module; setting the inline argument as well would
+      make the two fight over the same subnets.
+  - path: azurerm_subnet.network_security_group_id_wo
+    reason: >-
+      Write-only alternative to azurerm_subnet_network_security_group_association, which this module
+      uses; exposing both would give two ways to associate the same NSG.
+  - path: azurerm_subnet.network_security_group_id_wo_version
+    reason: Goes with network_security_group_id_wo, which is excluded.
+  - path: azurerm_subnet.route_table_id_wo
+    reason: >-
+      Write-only alternative to azurerm_subnet_route_table_association, which this module uses;
+      exposing both would give two ways to associate the same route table.
+  - path: azurerm_subnet.route_table_id_wo_version
+    reason: Goes with route_table_id_wo, which is excluded.

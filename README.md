@@ -126,7 +126,8 @@ just with `brew install just`, or `uv tool add rust-just` then `uv run just <rec
 
 Run `just` to list recipes: `just update-ldo-pwsh` (install or force-update LibreDevOpsHelpers from
 PSGallery), `just validate`, `just scan` (Trivy only), `just pwsh-analyze` (PSScriptAnalyzer only),
-`just plan`, `just apply`, `just destroy`, `just e2e`, `just test`, and `just docs` (the
+`just schema-coverage` (every provider argument and block exposed; needs uv), `just plan`,
+`just apply`, `just destroy`, `just e2e`, `just test`, and `just docs` (the
 plan/apply/destroy recipes mirror the action, including the storage firewall dance; `just e2e`
 applies an example then always destroys it, defaulting to `minimal`, so nothing is left running).
 Releasing is also `just`:

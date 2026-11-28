@@ -11,7 +11,7 @@ permissions:
 
 jobs:
   validate:
-    name: Validate (analyzer, fmt, validate, test, tflint, trivy)
+    name: Validate (analyzer, fmt, validate, test, schema coverage, tflint, trivy)
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -43,6 +43,20 @@ jobs:
             terraform -chdir="${d}" validate
           done
           terraform test
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2 # v10.3.3
+
+      # Fails on any provider argument or block the module does not set, a deprecated or removed one
+      # it still sets, or a missing timeouts block, unless .schema-coverage.yaml lists it with a reason.
+      # The schema is the newest provider the module's constraint allows, so a provider release that
+      # adds an argument shows up here the next time the module changes.
+      - name: Schema coverage (every argument and block exposed)
+        run: |
+          set -euo pipefail
+          mkdir -p .ldo
+          terraform providers schema -json > .ldo/schema.json
+          uv run --quiet --no-project --with python-hcl2==8.2.0 --with pyyaml==6.0.3 python -I schema_coverage.py .ldo/schema.json .
 
       - name: Setup TFLint
         uses: terraform-linters/setup-tflint@b480b8fcdaa6f2c577f8e4fa799e89e756bb7c93 # v6.2.2

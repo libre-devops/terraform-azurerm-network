@@ -19,10 +19,13 @@ The most effective way to propose a change is a pull request following the
    scan), or `just scan` for the Trivy scan on its own. See "Security scanning and exceptions" below.
    The engine that the action runs is `Invoke-LdoTerraform.ps1`, which wraps this lifecycle using the
    [LibreDevOpsHelpers](https://www.powershellgallery.com/packages/LibreDevOpsHelpers) module.
-4. For Terraform module repositories, run `just docs` (`Sort-LdoTerraform.ps1`) to sort variables and
+4. Run `just schema-coverage`, which checks the module sets every argument and block of every
+   provider resource it manages, against the schema of the newest provider its constraint allows.
+   See "Schema coverage" below.
+5. For Terraform module repositories, run `just docs` (`Sort-LdoTerraform.ps1`) to sort variables and
    outputs, format, and regenerate the README from `HEADER.md`. See "Sorting and docs style" below.
-5. Keep PowerShell clean: PSScriptAnalyzer and the Pester tests under `Tests/` must pass.
-6. Follow the naming convention `terraform-${provider}-${purpose}` for module repositories, and
+6. Keep PowerShell clean: PSScriptAnalyzer and the Pester tests under `Tests/` must pass.
+7. Follow the naming convention `terraform-${provider}-${purpose}` for module repositories, and
    the [Azure naming convention](https://libredevops.org/docs/documents/azure-naming-convention)
    for resources.
 
@@ -42,6 +45,25 @@ be fixed. Record every waiver in two places, kept in sync:
 Where a finding is out of the module's scope, point the justification at the Libre DevOps module that
 does address it (for example the private-endpoint module). Both the file and the table are reviewed
 in the pull request.
+
+## Schema coverage
+
+A module exposes the whole of each provider resource it manages: every argument as an input
+(optional, passed straight through, null by default so the provider's default applies), every
+nested block as a `dynamic` block, and a `timeouts` input whose keys are left unset by default.
+`just schema-coverage` (and CI) compares the module with the provider schema and fails on any
+argument or block the module does not set, any deprecated or removed one it still sets, and a
+missing `timeouts` block. It needs [uv](https://docs.astral.sh/uv/).
+
+A gap left on purpose, such as an inline argument that a separate resource in the module already
+manages, goes in `.schema-coverage.yaml` with the reason, and gets a short comment in `main.tf`.
+An entry that no longer matches a gap fails the check, so the file stays current. When a provider
+release adds an argument, the check fails the next time the module changes, which is the prompt to
+add it.
+
+When a provider renames an argument inside an object input, keep the old key declared as optional
+with a `validation` that fails when it is set and names the new key: Terraform drops undeclared
+object keys without an error, so a caller's old value would otherwise vanish silently.
 
 ## Sorting and docs style
 
