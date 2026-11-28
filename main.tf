@@ -10,6 +10,8 @@ locals {
   resource_group_name = local.rg.resource_group_name
 }
 
+# The inline subnet argument is not set: subnets are the azurerm_subnet resources below, and setting
+# both would make the two fight over the same subnets.
 resource "azurerm_virtual_network" "this" {
   resource_group_name = local.resource_group_name
   location            = var.location
@@ -17,6 +19,7 @@ resource "azurerm_virtual_network" "this" {
 
   name                           = var.vnet_name
   address_space                  = length(var.address_space) > 0 ? var.address_space : null
+  advertised_gateway_prefixes    = var.advertised_gateway_prefixes
   dns_servers                    = var.dns_servers
   bgp_community                  = var.bgp_community
   flow_timeout_in_minutes        = var.flow_timeout_in_minutes
@@ -24,7 +27,7 @@ resource "azurerm_virtual_network" "this" {
   private_endpoint_vnet_policies = var.private_endpoint_vnet_policies
 
   dynamic "ip_address_pool" {
-    for_each = var.ip_address_pool != null ? [var.ip_address_pool] : []
+    for_each = var.ip_address_pools
     content {
       id                     = ip_address_pool.value.id
       number_of_ip_addresses = ip_address_pool.value.number_of_ip_addresses
@@ -45,8 +48,18 @@ resource "azurerm_virtual_network" "this" {
       enforcement = var.encryption_enforcement
     }
   }
+
+  timeouts {
+    create = var.timeouts.create
+    read   = var.timeouts.read
+    update = var.timeouts.update
+    delete = var.timeouts.delete
+  }
 }
 
+# network_security_group_id_wo, route_table_id_wo and their _wo_version arguments are not set: they
+# are write-only alternatives to the association resources below, and exposing both would give two
+# ways to associate the same NSG or route table.
 resource "azurerm_subnet" "this" {
   for_each = var.subnets
 
@@ -55,7 +68,6 @@ resource "azurerm_subnet" "this" {
 
   name                                          = each.key
   address_prefixes                              = length(each.value.address_prefixes) > 0 ? each.value.address_prefixes : null
-  service_endpoints                             = each.value.service_endpoints
   service_endpoint_policy_ids                   = each.value.service_endpoint_policy_ids
   private_endpoint_network_policies             = each.value.private_endpoint_network_policies
   private_link_service_network_policies_enabled = each.value.private_link_service_network_policies_enabled
@@ -70,6 +82,14 @@ resource "azurerm_subnet" "this" {
     }
   }
 
+  dynamic "service_endpoint" {
+    for_each = each.value.service_endpoint
+    content {
+      service            = service_endpoint.value.service
+      network_identifier = service_endpoint.value.network_identifier
+    }
+  }
+
   dynamic "delegation" {
     for_each = each.value.delegations
     content {
@@ -80,15 +100,29 @@ resource "azurerm_subnet" "this" {
       }
     }
   }
+
+  timeouts {
+    create = each.value.timeouts.create
+    read   = each.value.timeouts.read
+    update = each.value.timeouts.update
+    delete = each.value.timeouts.delete
+  }
 }
 
 # Associations are keyed by subnet name (static keys), so the NSG / route table ids in the values can
-# be computed in the same apply without breaking for_each.
+# be computed in the same apply without breaking for_each. Their timeouts come from the subnet's entry
+# (nsg_association_timeouts / route_table_association_timeouts).
 resource "azurerm_subnet_network_security_group_association" "this" {
   for_each = var.nsg_associations
 
   subnet_id                 = azurerm_subnet.this[each.key].id
   network_security_group_id = each.value
+
+  timeouts {
+    create = var.subnets[each.key].nsg_association_timeouts.create
+    read   = var.subnets[each.key].nsg_association_timeouts.read
+    delete = var.subnets[each.key].nsg_association_timeouts.delete
+  }
 }
 
 resource "azurerm_subnet_route_table_association" "this" {
@@ -96,4 +130,10 @@ resource "azurerm_subnet_route_table_association" "this" {
 
   subnet_id      = azurerm_subnet.this[each.key].id
   route_table_id = each.value
+
+  timeouts {
+    create = var.subnets[each.key].route_table_association_timeouts.create
+    read   = var.subnets[each.key].route_table_association_timeouts.read
+    delete = var.subnets[each.key].route_table_association_timeouts.delete
+  }
 }

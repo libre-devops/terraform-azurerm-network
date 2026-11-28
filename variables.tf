@@ -1,11 +1,22 @@
 variable "address_space" {
-  description = "Address space (CIDR ranges) for the virtual network. Set this OR ip_address_pool, not both."
+  description = "Address space (CIDR ranges) for the virtual network. Set this OR ip_address_pools, not both."
   type        = list(string)
   default     = []
 
   validation {
-    condition     = (length(var.address_space) > 0) != (var.ip_address_pool != null)
-    error_message = "Set exactly one of address_space or ip_address_pool on the virtual network."
+    condition     = (length(var.address_space) > 0) != (length(var.ip_address_pools) > 0)
+    error_message = "Set exactly one of address_space or ip_address_pools on the virtual network."
+  }
+}
+
+variable "advertised_gateway_prefixes" {
+  description = "CIDR prefixes the virtual network's Azure gateways advertise to on-premises networks, in place of the full address space. Needs a gateway subnet and gateway. Null for none."
+  type        = list(string)
+  default     = null
+
+  validation {
+    condition     = var.advertised_gateway_prefixes == null ? true : length(var.advertised_gateway_prefixes) > 0
+    error_message = "advertised_gateway_prefixes must be null or list at least one prefix."
   }
 }
 
@@ -58,13 +69,19 @@ variable "flow_timeout_in_minutes" {
   }
 }
 
-variable "ip_address_pool" {
-  description = "Allocate the virtual network's address space from a Network Manager IPAM pool. Set this OR address_space, not both."
-  type = object({
+variable "ip_address_pools" {
+  description = "Allocate the virtual network's address space from Network Manager IPAM pools: up to two, one IPv4 and one IPv6. Set this OR address_space, not both."
+  type = list(object({
     id                     = string
     number_of_ip_addresses = string
-  })
-  default = null
+  }))
+  default  = []
+  nullable = false
+
+  validation {
+    condition     = length(var.ip_address_pools) <= 2
+    error_message = "ip_address_pools takes at most two pools (one IPv4 and one IPv6)."
+  }
 }
 
 variable "location" {
@@ -200,21 +217,48 @@ variable "subnets" {
     associations are separate inputs (nsg_associations / route_table_associations) so their ids may be
     computed in the same apply.
 
+    service_endpoint takes the provider's service_endpoint blocks: a list of { service,
+    network_identifier }, where service is the endpoint name (for example Microsoft.Storage). It
+    replaces the 4.x service_endpoints list of names.
+
+    timeouts sets the subnet's own timeouts; nsg_association_timeouts and
+    route_table_association_timeouts set those of the subnet's association, when one is made. Each
+    key left unset uses the provider's default.
+
     Secure defaults: private_endpoint_network_policies defaults to "Enabled" (enforces NSG and route
     table rules on private endpoints), and default_outbound_access_enabled defaults to false (no
     implicit outbound internet; Azure is retiring default outbound, so attach an explicit egress such
     as the nat-gateway module). Both are overridable per subnet.
   EOT
   type = map(object({
-    address_prefixes                              = optional(list(string), [])
-    ip_address_pool                               = optional(object({ id = string, number_of_ip_addresses = string }), null)
-    service_endpoints                             = optional(list(string), [])
+    address_prefixes = optional(list(string), [])
+    ip_address_pool  = optional(object({ id = string, number_of_ip_addresses = string }), null)
+    service_endpoint = optional(list(object({ service = string, network_identifier = optional(string) })), [])
+    # Renamed in 5.0.0. Kept only so that a 4.x value fails loudly: Terraform drops undeclared keys
+    # without a word, which would plan the subnet's service endpoints for removal.
+    service_endpoints                             = optional(list(string))
     service_endpoint_policy_ids                   = optional(list(string), [])
     delegations                                   = optional(list(string), [])
     private_endpoint_network_policies             = optional(string, "Enabled")
     private_link_service_network_policies_enabled = optional(bool, true)
     default_outbound_access_enabled               = optional(bool, false)
     sharing_scope                                 = optional(string, null)
+    timeouts = optional(object({
+      create = optional(string)
+      read   = optional(string)
+      update = optional(string)
+      delete = optional(string)
+    }), {})
+    nsg_association_timeouts = optional(object({
+      create = optional(string)
+      read   = optional(string)
+      delete = optional(string)
+    }), {})
+    route_table_association_timeouts = optional(object({
+      create = optional(string)
+      read   = optional(string)
+      delete = optional(string)
+    }), {})
   }))
   default = {}
 
@@ -234,6 +278,24 @@ variable "subnets" {
   }
 
   validation {
+    condition = alltrue(flatten([
+      for s in values(var.subnets) : [
+        for e in s.service_endpoint : contains([
+          "Microsoft.AzureActiveDirectory", "Microsoft.AzureCosmosDB", "Microsoft.CognitiveServices",
+          "Microsoft.ContainerRegistry", "Microsoft.EventHub", "Microsoft.KeyVault", "Microsoft.ServiceBus",
+          "Microsoft.Sql", "Microsoft.Storage", "Microsoft.Storage.Global", "Microsoft.Web",
+        ], e.service)
+      ]
+    ]))
+    error_message = "subnets[*].service_endpoint[*].service must be one of Microsoft.AzureActiveDirectory, Microsoft.AzureCosmosDB, Microsoft.CognitiveServices, Microsoft.ContainerRegistry, Microsoft.EventHub, Microsoft.KeyVault, Microsoft.ServiceBus, Microsoft.Sql, Microsoft.Storage, Microsoft.Storage.Global, or Microsoft.Web."
+  }
+
+  validation {
+    condition     = alltrue([for s in values(var.subnets) : s.service_endpoints == null])
+    error_message = "subnets[*].service_endpoints was renamed in 5.0.0 (azurerm 5): use service_endpoint, a list of { service, network_identifier }, for example [{ service = \"Microsoft.Storage\" }]."
+  }
+
+  validation {
     condition     = alltrue([for s in values(var.subnets) : s.sharing_scope == null || s.sharing_scope == "Tenant"])
     error_message = "subnets[*].sharing_scope must be null or \"Tenant\"."
   }
@@ -248,6 +310,18 @@ variable "tags" {
   description = "Tags to apply to the virtual network."
   type        = map(string)
   default     = {}
+}
+
+variable "timeouts" {
+  description = "Timeouts for the virtual network's create, read, update and delete operations (for example \"45m\"). Each key left unset uses the provider's default."
+  type = object({
+    create = optional(string)
+    read   = optional(string)
+    update = optional(string)
+    delete = optional(string)
+  })
+  default  = {}
+  nullable = false
 }
 
 variable "vnet_name" {

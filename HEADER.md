@@ -33,11 +33,25 @@ associations. Route tables and NSGs are separate modules; this one associates th
 ## Overview
 
 A single virtual network plus its subnets (keyed map, stable `for_each`). Each subnet sets its
-prefixes, service endpoints, delegations (name the service; the actions are looked up from
-`subnet_delegation_actions`), and an optional NSG / route table id that the module associates. NSGs
-and route tables are owned by the separate `nsg` and `route-table` modules, so this composes by id
-without depending on them. Need subnets on an existing vnet from another stack? Use the standalone
-`subnet` module, which shares this subnet schema.
+prefixes, service endpoints (`service_endpoint`, a list of `{ service, network_identifier }`),
+delegations (name the service; the actions are looked up from `subnet_delegation_actions`), and an
+optional NSG / route table id that the module associates. NSGs and route tables are owned by the
+separate `nsg` and `route-table` modules, so this composes by id without depending on them. Need
+subnets on an existing vnet from another stack? Use the standalone `subnet` module, which shares
+this subnet schema.
+
+Every argument and block of the four resources can be set through an input, except these, left out
+on purpose:
+
+- the virtual network's inline `subnet`: subnets are `azurerm_subnet` resources, and both would
+  manage the same subnets;
+- the subnet's `network_security_group_id_wo`, `route_table_id_wo` and their `*_wo_version`: they
+  are write-only alternatives to the association resources this module already uses, and exposing
+  both would give two ways to associate.
+
+**Timeouts:** `timeouts` sets the virtual network's, and each subnet entry takes `timeouts` for the
+subnet and `nsg_association_timeouts` / `route_table_association_timeouts` for its associations.
+Every key is optional with no default, so the provider's own default applies unless you set one.
 
 **Secure defaults:** subnets default to `private_endpoint_network_policies = "Enabled"` (enforces NSG
 and route rules on private endpoints) and `default_outbound_access_enabled = false` (no implicit
@@ -49,7 +63,7 @@ module). Both are overridable per subnet.
 ```hcl
 module "network" {
   source  = "libre-devops/network/azurerm"
-  version = "~> 4.0"
+  version = "~> 5.0"
 
   resource_group_id = module.rg.ids["rg-ldo-uks-prd-001"]
   location          = "uksouth"
@@ -60,9 +74,9 @@ module "network" {
 
   subnets = {
     "snet-app-vnet-ldo-uks-prd-001" = {
-      address_prefixes  = ["10.0.1.0/24"]
-      service_endpoints = ["Microsoft.Storage"]
-      delegations       = ["Microsoft.Web/serverFarms"]
+      address_prefixes = ["10.0.1.0/24"]
+      service_endpoint = [{ service = "Microsoft.Storage" }]
+      delegations      = ["Microsoft.Web/serverFarms"]
     }
   }
 
@@ -73,11 +87,33 @@ module "network" {
 }
 ```
 
+## Upgrading from 4.x
+
+This release needs azurerm `>= 5.14.0, < 6.0.0` (5.14.0 added `advertised_gateway_prefixes`).
+azurerm 5 registers no resource providers by default, so the calling stack's provider block should
+list what it needs, for example `resource_providers_to_register = ["Microsoft.Network"]`.
+
+Two inputs change shape:
+
+| 4.x | 5.x |
+|-----|-----|
+| `subnets[*].service_endpoints = ["Microsoft.Storage"]` | `subnets[*].service_endpoint = [{ service = "Microsoft.Storage" }]`, following azurerm 5's removal of `service_endpoints` on `azurerm_subnet` |
+| `ip_address_pool = { id = ..., number_of_ip_addresses = ... }` | `ip_address_pools = [{ id = ..., number_of_ip_addresses = ... }]`, up to two (one IPv4, one IPv6), as azurerm allows |
+
+Terraform would normally drop an object key the type does not declare without an error, so a subnet
+still setting `service_endpoints` would quietly plan to remove its endpoints. The module therefore
+still declares the old key, only to fail the plan with a message naming `service_endpoint` when it
+is set. The old `ip_address_pool` variable no longer exists, so Terraform rejects it outright.
+
+Everything else is new and optional: `advertised_gateway_prefixes` and `timeouts`, and per subnet
+`service_endpoint[*].network_identifier`, `timeouts`, `nsg_association_timeouts` and
+`route_table_association_timeouts`.
+
 ## Examples
 
 - [`examples/minimal`](./examples/minimal) - a virtual network with one subnet.
 - [`examples/complete`](./examples/complete) - multiple subnets with service endpoints, a delegation,
-  and NSG / route table associations.
+  NSG / route table associations, and timeouts.
 
 Both examples call the tags and rg modules first, then this module.
 

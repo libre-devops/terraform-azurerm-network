@@ -18,7 +18,7 @@ module "tags" {
 
 module "rg" {
   source  = "libre-devops/rg/azurerm"
-  version = "~> 4.0"
+  version = "~> 5.0"
 
   resource_groups = [
     {
@@ -46,15 +46,17 @@ resource "azurerm_route_table" "this" {
 }
 
 # Complete call: exercises the runnable surface, DNS servers, flow timeout, vnet private-endpoint
-# policy, and three subnets covering service endpoints, a delegation, private-endpoint policy and
-# default-outbound overrides, and NSG / route table associations.
+# policy, timeouts, and three subnets covering service endpoints, a delegation, private-endpoint
+# policy and default-outbound overrides, and NSG / route table associations with their timeouts.
 #
 # The remaining optionals need external prerequisites, set them when you have those:
-#   ddos_protection_plan   = { id = <ddos plan id>, enable = true }
-#   encryption_enforcement = "AllowUnencrypted"                       # vnet-encryption-capable infra
-#   ip_address_pool        = { id = <IPAM pool id>, number_of_ip_addresses = "256" }
-#   edge_zone              = "<edge zone>"
-#   bgp_community          = "12076:20000"                            # ExpressRoute route advertisement
+#   ddos_protection_plan        = { id = <ddos plan id>, enable = true }
+#   encryption_enforcement      = "AllowUnencrypted"                  # vnet-encryption-capable infra
+#   ip_address_pools            = [{ id = <IPAM pool id>, number_of_ip_addresses = "256" }]
+#   edge_zone                   = "<edge zone>"
+#   bgp_community               = "12076:20000"                       # ExpressRoute route advertisement
+#   advertised_gateway_prefixes = ["10.10.0.0/20"]                    # needs a gateway on the vnet
+# and, in a subnet's service_endpoint entry, network_identifier = <network identifier resource id>.
 module "network" {
   source = "../../"
 
@@ -67,12 +69,16 @@ module "network" {
   dns_servers                    = ["10.10.0.4", "10.10.0.5"]
   flow_timeout_in_minutes        = 10
   private_endpoint_vnet_policies = "Basic"
+  timeouts                       = { create = "45m", delete = "45m" }
 
   subnets = {
     "snet-app-${local.vnet_name}" = {
       address_prefixes                              = ["10.10.1.0/24"]
-      service_endpoints                             = ["Microsoft.Storage", "Microsoft.KeyVault"]
+      service_endpoint                              = [{ service = "Microsoft.Storage" }, { service = "Microsoft.KeyVault" }]
       private_link_service_network_policies_enabled = true
+      timeouts                                      = { create = "45m" }
+      nsg_association_timeouts                      = { create = "45m" }
+      route_table_association_timeouts              = { create = "45m" }
     }
     "snet-web-${local.vnet_name}" = {
       address_prefixes = ["10.10.2.0/24"]

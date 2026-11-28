@@ -121,11 +121,11 @@ run "rejects_invalid_private_endpoint_network_policies" {
   expect_failures = [var.subnets]
 }
 
-run "rejects_address_space_and_ip_address_pool_together" {
+run "rejects_address_space_and_ip_address_pools_together" {
   command = plan
 
   variables {
-    ip_address_pool = { id = "/subscriptions/0000/resourceGroups/rg/providers/Microsoft.Network/networkManagers/nm/ipamPools/pool", number_of_ip_addresses = "256" }
+    ip_address_pools = [{ id = "/subscriptions/0000/resourceGroups/rg/providers/Microsoft.Network/networkManagers/nm/ipamPools/pool", number_of_ip_addresses = "256" }]
   }
 
   expect_failures = [var.address_space]
@@ -149,4 +149,186 @@ run "rejects_flow_timeout_out_of_range" {
   }
 
   expect_failures = [var.flow_timeout_in_minutes]
+}
+
+# azurerm 5 replaced the subnet's service_endpoints list with service_endpoint blocks; the module's
+# input follows it, so each entry must reach the resource as a block.
+run "service_endpoint_blocks_reach_subnet" {
+  command = plan
+
+  variables {
+    subnets = {
+      "snet-app-vnet-ldo-uks-tst-001" = {
+        address_prefixes = ["10.0.1.0/24"]
+        service_endpoint = [
+          { service = "Microsoft.Storage", network_identifier = "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg/providers/Microsoft.Network/networkSecurityPerimeters/nsp" },
+          { service = "Microsoft.KeyVault" },
+        ]
+      }
+    }
+  }
+
+  assert {
+    condition     = length(azurerm_subnet.this["snet-app-vnet-ldo-uks-tst-001"].service_endpoint) == 2
+    error_message = "Each service_endpoint entry should become a service_endpoint block."
+  }
+
+  assert {
+    condition     = azurerm_subnet.this["snet-app-vnet-ldo-uks-tst-001"].service_endpoint[0].service == "Microsoft.Storage"
+    error_message = "service_endpoint[*].service should reach the subnet."
+  }
+
+  assert {
+    condition     = azurerm_subnet.this["snet-app-vnet-ldo-uks-tst-001"].service_endpoint[0].network_identifier == "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg/providers/Microsoft.Network/networkSecurityPerimeters/nsp"
+    error_message = "service_endpoint[*].network_identifier should reach the subnet."
+  }
+
+  assert {
+    condition     = azurerm_subnet.this["snet-app-vnet-ldo-uks-tst-001"].service_endpoint[1].network_identifier == null
+    error_message = "network_identifier should stay unset when not given."
+  }
+}
+
+run "no_service_endpoints_by_default" {
+  command = plan
+
+  assert {
+    condition     = length(azurerm_subnet.this["snet-app-vnet-ldo-uks-tst-001"].service_endpoint) == 0
+    error_message = "A subnet should have no service_endpoint blocks unless asked."
+  }
+}
+
+run "rejects_unknown_service_endpoint" {
+  command = plan
+
+  variables {
+    subnets = {
+      "snet-app-vnet-ldo-uks-tst-001" = {
+        address_prefixes = ["10.0.1.0/24"]
+        service_endpoint = [{ service = "Microsoft.Nonsense" }]
+      }
+    }
+  }
+
+  expect_failures = [var.subnets]
+}
+
+run "advertised_gateway_prefixes_reach_vnet" {
+  command = plan
+
+  variables {
+    advertised_gateway_prefixes = ["10.0.0.0/20"]
+  }
+
+  assert {
+    condition     = azurerm_virtual_network.this.advertised_gateway_prefixes == toset(["10.0.0.0/20"])
+    error_message = "advertised_gateway_prefixes should reach the virtual network."
+  }
+}
+
+run "advertised_gateway_prefixes_unset_by_default" {
+  command = plan
+
+  assert {
+    condition     = azurerm_virtual_network.this.advertised_gateway_prefixes == null
+    error_message = "advertised_gateway_prefixes should be left unset by default."
+  }
+}
+
+run "rejects_empty_advertised_gateway_prefixes" {
+  command = plan
+
+  variables {
+    advertised_gateway_prefixes = []
+  }
+
+  expect_failures = [var.advertised_gateway_prefixes]
+}
+
+run "timeouts_reach_resources" {
+  command = plan
+
+  variables {
+    timeouts = { create = "45m", delete = "40m" }
+    subnets = {
+      "snet-app-vnet-ldo-uks-tst-001" = {
+        address_prefixes                 = ["10.0.1.0/24"]
+        timeouts                         = { update = "20m" }
+        nsg_association_timeouts         = { create = "15m" }
+        route_table_association_timeouts = { delete = "25m" }
+      }
+    }
+    nsg_associations = {
+      "snet-app-vnet-ldo-uks-tst-001" = "/subscriptions/0000/resourceGroups/rg/providers/Microsoft.Network/networkSecurityGroups/nsg-app"
+    }
+    route_table_associations = {
+      "snet-app-vnet-ldo-uks-tst-001" = "/subscriptions/0000/resourceGroups/rg/providers/Microsoft.Network/routeTables/rt-app"
+    }
+  }
+
+  assert {
+    condition     = azurerm_virtual_network.this.timeouts.create == "45m" && azurerm_virtual_network.this.timeouts.delete == "40m"
+    error_message = "The virtual network's timeouts should reach the resource."
+  }
+
+  assert {
+    condition     = azurerm_virtual_network.this.timeouts.read == null && azurerm_virtual_network.this.timeouts.update == null
+    error_message = "Timeouts the caller leaves out should stay unset, so the provider's defaults apply."
+  }
+
+  assert {
+    condition     = azurerm_subnet.this["snet-app-vnet-ldo-uks-tst-001"].timeouts.update == "20m"
+    error_message = "A subnet's timeouts should reach the subnet."
+  }
+
+  assert {
+    condition     = azurerm_subnet_network_security_group_association.this["snet-app-vnet-ldo-uks-tst-001"].timeouts.create == "15m"
+    error_message = "nsg_association_timeouts should reach the NSG association."
+  }
+
+  assert {
+    condition     = azurerm_subnet_route_table_association.this["snet-app-vnet-ldo-uks-tst-001"].timeouts.delete == "25m"
+    error_message = "route_table_association_timeouts should reach the route table association."
+  }
+}
+
+run "timeouts_unset_by_default" {
+  command = plan
+
+  assert {
+    condition     = azurerm_virtual_network.this.timeouts.create == null && azurerm_subnet.this["snet-app-vnet-ldo-uks-tst-001"].timeouts.create == null
+    error_message = "No timeout should be set unless the caller sets one."
+  }
+}
+
+run "rejects_the_4x_service_endpoints_key" {
+  command = plan
+
+  variables {
+    subnets = {
+      "snet-app" = {
+        address_prefixes  = ["10.0.1.0/24"]
+        service_endpoints = ["Microsoft.Storage"]
+      }
+    }
+  }
+
+  expect_failures = [var.subnets]
+}
+
+run "allows_two_ip_address_pools" {
+  command = plan
+
+  variables {
+    address_space = []
+    ip_address_pools = [
+      { id = "/subscriptions/0000/resourceGroups/rg/providers/Microsoft.Network/networkManagers/nm/ipamPools/v4", number_of_ip_addresses = "256" },
+      { id = "/subscriptions/0000/resourceGroups/rg/providers/Microsoft.Network/networkManagers/nm/ipamPools/v6", number_of_ip_addresses = "256" },
+    ]
+  }
+
+  assert {
+    condition     = length(azurerm_virtual_network.this.ip_address_pool) == 2
+    error_message = "Both IP address pools should reach the virtual network."
+  }
 }

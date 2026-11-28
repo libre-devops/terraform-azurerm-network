@@ -3,8 +3,9 @@ terraform {
 
   required_providers {
     azurerm = {
-      source  = "hashicorp/azurerm"
-      version = ">= 4.0.0, < 5.0.0"
+      source = "hashicorp/azurerm"
+      # 5.14.0 added advertised_gateway_prefixes to the virtual network.
+      version = ">= 5.14.0, < 6.0.0"
     }
   }
 }
