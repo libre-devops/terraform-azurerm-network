@@ -89,8 +89,12 @@ def compare(prefix: str, schema_block: dict, body: dict, found: list) -> None:
 
 
 def resource_schemas(schema_file: Path) -> dict:
+    """Resource schemas of every provider the module uses, except Terraform's built-in one
+    (terraform_data), which manages nothing in the cloud."""
     schemas = {}
-    for provider in json.loads(schema_file.read_text(encoding="utf-8")).get("provider_schemas", {}).values():
+    for address, provider in json.loads(schema_file.read_text(encoding="utf-8")).get("provider_schemas", {}).items():
+        if address.endswith("terraform.io/builtin/terraform"):
+            continue
         schemas.update(provider.get("resource_schemas", {}))
     return schemas
 

@@ -48,9 +48,12 @@ in the pull request.
 
 ## Schema coverage
 
-A module exposes the whole of each provider resource it manages: every argument as an input
-(optional, passed straight through, null by default so the provider's default applies), every
+A module exposes the whole of each provider resource it manages: every argument as an input, every
 nested block as a `dynamic` block, and a `timeouts` input whose keys are left unset by default.
+Defaults are secure and sensible, and the caller can override every one: an input is null (the
+provider's default) only where that default is already safe; where the provider's default is
+insecure or outdated (public access, weak TLS, generation 1 VMs, no trusted launch), the module's
+default is the secure or modern choice, and its description says so.
 `just schema-coverage` (and CI) compares the module with the provider schema and fails on any
 argument or block the module does not set, any deprecated or removed one it still sets, and a
 missing `timeouts` block. It needs [uv](https://docs.astral.sh/uv/).
