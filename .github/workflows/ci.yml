@@ -14,13 +14,18 @@ jobs:
     name: Validate (analyzer, fmt, validate, test, schema coverage, tflint, trivy)
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-
-      # The newest Terraform, so CI tests what people run now. terraform.tf's required_version is the
-      # oldest a caller may use, which CI does not test.
-      - uses: hashicorp/setup-terraform@v3
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          terraform_version: latest
+          persist-credentials: false
+
+      # A fixed Terraform, not the newest: HashiCorp's December 2026 bulletin (HCSEC-2026-64) asks
+      # that Terraform and providers are not upgraded automatically until it says otherwise. Move it
+      # on by hand once that is lifted. terraform.tf's required_version is the oldest a caller may
+      # use, which CI does not test.
+      - uses: hashicorp/setup-terraform@dfe3c3f87815947d99a8997f908cb6525fc44e9e # v4.0.1
+        with:
+          terraform_version: 1.17.3
+          terraform_wrapper: false
 
       - name: PSScriptAnalyzer
         shell: pwsh
@@ -108,10 +113,12 @@ jobs:
       id-token: write
       contents: read
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
 
       - name: Plan and apply the example stacks
-        uses: libre-devops/terraform-azure@v1
+        uses: libre-devops/terraform-azure@3b6488e447065ba997b656b68a13b7a5264e29dc # v1.0.6
         with:
           terraform-code-location: examples
           terraform-stack-to-run-json: '["minimal","complete"]'
@@ -122,14 +129,14 @@ jobs:
           arm-subscription-id: ${{ vars.AZURE_SUBSCRIPTION_ID }}
           firewall-storage-account-name: ${{ secrets.TFSTATE_STORAGE_ACCOUNT }}
           firewall-storage-resource-group: ${{ secrets.TFSTATE_RESOURCE_GROUP }}
-          terraform-init-extra-args-json: '["-reconfigure","-upgrade","-backend-config=resource_group_name=${{ secrets.TFSTATE_RESOURCE_GROUP }}","-backend-config=storage_account_name=${{ secrets.TFSTATE_STORAGE_ACCOUNT }}","-backend-config=container_name=${{ secrets.TFSTATE_BLOB_CONTAINER }}"]'
+          terraform-init-extra-args-json: '["-reconfigure","-backend-config=resource_group_name=${{ secrets.TFSTATE_RESOURCE_GROUP }}","-backend-config=storage_account_name=${{ secrets.TFSTATE_STORAGE_ACCOUNT }}","-backend-config=container_name=${{ secrets.TFSTATE_BLOB_CONTAINER }}"]'
 
       # ALWAYS runs, even when the apply step failed: a partial apply must still be torn down
       # rather than left for a human to notice. A destroy against a half-applied or empty state
       # is safe (it removes whatever landed).
       - name: Plan-destroy and destroy the example stacks
         if: ${{ always() }}
-        uses: libre-devops/terraform-azure@v1
+        uses: libre-devops/terraform-azure@3b6488e447065ba997b656b68a13b7a5264e29dc # v1.0.6
         with:
           terraform-code-location: examples
           terraform-stack-to-run-json: '["minimal","complete"]'
@@ -141,4 +148,4 @@ jobs:
           arm-subscription-id: ${{ vars.AZURE_SUBSCRIPTION_ID }}
           firewall-storage-account-name: ${{ secrets.TFSTATE_STORAGE_ACCOUNT }}
           firewall-storage-resource-group: ${{ secrets.TFSTATE_RESOURCE_GROUP }}
-          terraform-init-extra-args-json: '["-reconfigure","-upgrade","-backend-config=resource_group_name=${{ secrets.TFSTATE_RESOURCE_GROUP }}","-backend-config=storage_account_name=${{ secrets.TFSTATE_STORAGE_ACCOUNT }}","-backend-config=container_name=${{ secrets.TFSTATE_BLOB_CONTAINER }}"]'
+          terraform-init-extra-args-json: '["-reconfigure","-backend-config=resource_group_name=${{ secrets.TFSTATE_RESOURCE_GROUP }}","-backend-config=storage_account_name=${{ secrets.TFSTATE_STORAGE_ACCOUNT }}","-backend-config=container_name=${{ secrets.TFSTATE_BLOB_CONTAINER }}"]'
